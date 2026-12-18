@@ -55,6 +55,89 @@ asdi param push --file .env
 asdi param pull --prefix /myapp --file .env --overwrite
 ```
 
+## Certificates
+
+Certificates are created for **exact hostnames** only — wildcards are not
+supported. Each created certificate's ARN is saved in SSM Parameter Store at
+`<parameterPrefix>/<hostname>`. Set `parameterPrefix` on `SiteCertificate`,
+`StaticSite`, or `StaticSiteStack`. It is required with `externalDns: true`;
+Route53 sites do not use SSM.
+
+### Automatic
+
+```ts
+new StaticSiteStack(app, "site", {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: "us-east-1" },
+  secondLevelDomain: "example.com",
+  subDomain: "www",
+});
+```
+
+The certificate and validation DNS record are created automatically.
+
+### Create and look up separately
+
+```ts
+import { SiteCertificate } from "@asdi/aws-infra";
+
+// Create the certificate and save its ARN under the hostname.
+const cert = new SiteCertificate(stack, "Cert", {
+  secondLevelDomain: "example.com",
+  subDomain: "www",
+  hostedZone, // omit for manual DNS validation at an external provider
+  parameterPrefix: "/myapp/certificates",
+});
+
+// Later, in another stack, find it by hostname. Pass the same prefix used
+// when creating the certificate.
+const certificate = SiteCertificate.fromDomain(
+  stack,
+  "SiteCert",
+  "www.example.com",
+  { parameterPrefix: "/myapp/certificates" },
+);
+```
+
+`SiteCertificate` and `StaticSite` must be deployed to `us-east-1` for
+CloudFront certificates. `fromDomain` resolves the saved ARN at deploy time
+from the same account and region.
+
+### External DNS
+
+When authoritative DNS is hosted elsewhere, pass `externalDns: true` (and no
+`certificate`) to `StaticSite` / `StaticSiteStack`:
+
+```ts
+const site = new StaticSiteStack(app, "site", {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: "us-east-1" },
+  secondLevelDomain: "example.com",
+  subDomain: "www",
+  externalDns: true,
+  parameterPrefix: "/myapp/certificates",
+});
+```
+
+1. Run `npx cdk deploy`. It creates the ACM certificate and waits for DNS
+   validation.
+2. In the AWS ACM console,
+   find the validation CNAME for the hostname and add it at your DNS provider.
+   Keep that record in place for renewals.
+3. Deployment finishes once ACM validates the certificate.
+4. Create a CNAME at your DNS provider pointing the site hostname at the
+   CloudFront distribution domain:
+
+```text
+www.example.com  CNAME  dxxxx.cloudfront.net
+```
+
+Keep the record direct so CloudFront serves TLS with the ACM certificate; do
+not put another CDN or proxy in front of CloudFront.
+
+You can still pass a pre-created `certificate` to `StaticSite` if you want to
+manage the ACM certificate yourself.
+
+## SSM Parameter Store
+
 One `.env` holds multiple SSM prefixes:
 
 ```bash

@@ -1,5 +1,6 @@
 // constructs
 export * from "./constructs/static-site";
+export * from "./constructs/site-certificate";
 export * from "./constructs/github-deploy";
 
 // stacks

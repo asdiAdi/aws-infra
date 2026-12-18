@@ -37,6 +37,20 @@ export type StaticSiteStackProps = cdk.StackProps & StaticSiteConstructProps;
  *   certificate, // must cover www.example.com, issued in us-east-1
  * });
  * ```
+ *
+ * @example DNS managed outside Route53 (no hostedZone).
+ * ```ts
+ * const site = new StaticSiteStack(app, "Site", {
+ *   env: {
+ *     account: process.env.CDK_DEFAULT_ACCOUNT,
+ *     region: "us-east-1",
+ *   },
+ *   secondLevelDomain: "example.com",
+ *   subDomain: "www",
+ *   externalDns: true,
+ *   parameterPrefix: "/myapp/certificates", // required when creating the cert
+ * });
+ * ```
  */
 export class StaticSiteStack extends cdk.Stack {
   /** The composed {@link StaticSite} construct. */

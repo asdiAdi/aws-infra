@@ -7,116 +7,41 @@ import * as route53 from "aws-cdk-lib/aws-route53";
 import * as route53_targets from "aws-cdk-lib/aws-route53-targets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
+import { registerCertificateParameter } from "./site-certificate";
 
-/**
- * Input properties for {@link StaticSite} when the construct creates the
- * hosted-zone lookup and ACM certificate for you.
- *
- * @example
- * ```ts
- * new StaticSite(this, "Site", {
- *   secondLevelDomain: "example.com",
- *   subDomain: "www", // -> https://www.example.com
- * });
- * ```
- */
-export interface StaticSiteProps {
-  /**
-   * Subdomain label prepended to {@link StaticSiteProps.secondLevelDomain}.
-   *
-   * @example `"www"`, `"app"`, `"docs"`
-   */
+interface StaticSiteCommonProps {
   subDomain: string;
-  /**
-   * Apex domain of an existing Route53 hosted zone in this account/region.
-   *
-   * The zone must already exist because the construct uses
-   * `HostedZone.fromLookup`, which resolves at synth time from AWS context.
-   *
-   * @example `"example.com"`
-   * @see {@link StaticSite.hostedZone}
-   */
   secondLevelDomain: string;
-
-  /**
-   * Serve `/index.html` for S3 403/404 errors.
-   * Enable for SPAs with client-side routing.
-   *
-   * @default false
-   */
   spaFallback?: boolean;
 }
 
-/**
- * Input properties for {@link StaticSite} when you bring your own hosted
- * zone and ACM certificate.
- *
- * Use this to deploy the stack outside `us-east-1`, to reuse a
- * centrally-provisioned certificate.
- *
- * @example
- * ```ts
- * new StaticSite(this, "Site", {
- *   secondLevelDomain: "example.com",
- *   subDomain: "www",
- *   hostedZone,
- *   certificate,
- * });
- * ```
- */
-export interface StaticSiteWithCertProps extends StaticSiteProps {
-  /**
-   * Pre-existing hosted zone for `secondLevelDomain`. Passed through as
-   * {@link StaticSite.hostedZone} and used for the alias records.
-   */
-  hostedZone: route53.IHostedZone;
-  /**
-   * Pre-existing certificate covering {@link StaticSite.domainName}.
-   * Must live in `us-east-1` for CloudFront. Passed through as
-   * {@link StaticSite.certificate}.
-   */
-  certificate: acm.ICertificate;
+export interface StaticSiteRoute53Props extends StaticSiteCommonProps {
+  externalDns?: false;
+  hostedZone?: route53.IHostedZone;
+  certificate?: acm.ICertificate;
+  parameterPrefix?: never;
 }
 
-/**
- * Accepted props for {@link StaticSite}
- * {@link StaticSiteProps}
- * {@link StaticSiteWithCertProps}
- *
- * @example Auto-provisioned (stack must be in `us-east-1`).
- * ```ts
- * new StaticSite(this, "Site", {
- *   secondLevelDomain: "example.com",
- *   subDomain: "www",
- * });
- * ```
- *
- * @example Bring-your-own (any region).
- * ```ts
- * new StaticSite(this, "Site", {
- *   secondLevelDomain: "example.com",
- *   subDomain: "www",
- *   hostedZone,
- *   certificate,
- * });
- * ```
- */
+export interface StaticSiteExternalDnsProps extends StaticSiteCommonProps {
+  externalDns: true;
+  hostedZone?: never;
+  certificate?: acm.ICertificate;
+  parameterPrefix: string;
+}
+
 export type StaticSiteConstructProps =
-  StaticSiteProps | StaticSiteWithCertProps;
+  StaticSiteRoute53Props | StaticSiteExternalDnsProps;
 
 /**
- * Narrows {@link StaticSiteConstructProps} to {@link StaticSiteWithCertProps}
- * when both `hostedZone` and `certificate` are present.
- */
-function hasCert(
-  props: StaticSiteConstructProps,
-): props is StaticSiteWithCertProps {
-  return "hostedZone" in props && "certificate" in props;
-}
-
-/**
- * HTTPS static website: Route53 + ACM + private S3 + CloudFront + scoped
- * deploy permissions.
+ * HTTPS static website: private S3 + CloudFront + scoped deploy permissions.
+ *
+ * By default the construct looks up a Route53 hosted zone, creates an exact
+ * hostname ACM certificate, and creates Route53 alias records. Pass
+ * `hostedZone` to use a specific Route53 zone (with or without your own
+ * `certificate`), pass `certificate`, or pass `externalDns: true` when DNS is
+ * managed outside Route53.
+ *
+ * Wildcard certificates are not supported.
  *
  * @example
  * ```ts
@@ -129,8 +54,8 @@ function hasCert(
 export class StaticSite extends Construct {
   /** Fully qualified domain name (`subDomain.secondLevelDomain`). */
   public readonly domainName: string;
-  /** Hosted zone for the site */
-  public readonly hostedZone: route53.IHostedZone;
+  /** Hosted zone for the site, when Route53 records are managed. */
+  public readonly hostedZone?: route53.IHostedZone;
   /** Certificate for {@link StaticSite.domainName} */
   public readonly certificate: acm.ICertificate;
   /** Private origin bucket named after {@link StaticSite.domainName}. */
@@ -142,10 +67,10 @@ export class StaticSite extends Construct {
    * invalidation on this distribution.
    */
   public readonly managedPolicy: iam.ManagedPolicy;
-  /** IPv4 alias record pointing the subdomain at CloudFront. */
-  public readonly aRecord: route53.ARecord;
-  /** IPv6 alias record pointing the subdomain at CloudFront. */
-  public readonly aaaaRecord: route53.AaaaRecord;
+  /** IPv4 alias record pointing the subdomain at CloudFront, when Route53 is used. */
+  public readonly aRecord?: route53.ARecord;
+  /** IPv6 alias record pointing the subdomain at CloudFront, when Route53 is used. */
+  public readonly aaaaRecord?: route53.AaaaRecord;
 
   /**
    * @param scope - Parent construct, usually a `Stack`.
@@ -157,30 +82,45 @@ export class StaticSite extends Construct {
 
     this.domainName = `${props.subDomain}.${props.secondLevelDomain}`;
 
-    if (hasCert(props)) {
-      this.hostedZone = props.hostedZone;
-      this.certificate = props.certificate;
-    } else {
+    if (!props.certificate) {
       const region = cdk.Stack.of(this).region;
       if (region !== "us-east-1" && cdk.Token.isResolved(region)) {
         throw new Error(
           `StaticSite must be deployed to us-east-1 when no certificate is provided (got "${region}"). ` +
             `CloudFront requires ACM certificates in us-east-1. Either move this stack to us-east-1, ` +
-            `or pass a pre-created certificate + hostedZone via StaticSiteWithCertProps.`,
+            `or pass a pre-created certificate.`,
         );
       }
-      this.hostedZone = route53.HostedZone.fromLookup(
-        this,
-        "StaticSiteHostedZone",
-        {
-          domainName: props.secondLevelDomain,
-        },
-      );
+    }
 
-      this.certificate = new acm.Certificate(this, "StaticSiteCertificate", {
-        domainName: this.domainName,
-        validation: acm.CertificateValidation.fromDns(this.hostedZone),
-      });
+    if (props.externalDns === true) {
+      this.hostedZone = undefined;
+      this.certificate =
+        props.certificate ??
+        new acm.Certificate(this, "StaticSiteCertificate", {
+          domainName: this.domainName,
+          validation: acm.CertificateValidation.fromDns(),
+        });
+      registerCertificateParameter(
+        this,
+        this.domainName,
+        this.certificate.certificateArn,
+        props.parameterPrefix,
+        "StaticSiteCertificateParameter",
+      );
+    } else {
+      const hostedZone =
+        props.hostedZone ??
+        route53.HostedZone.fromLookup(this, "StaticSiteHostedZone", {
+          domainName: props.secondLevelDomain,
+        });
+      this.hostedZone = hostedZone;
+      this.certificate =
+        props.certificate ??
+        new acm.Certificate(this, "StaticSiteCertificate", {
+          domainName: this.domainName,
+          validation: acm.CertificateValidation.fromDns(hostedZone),
+        });
     }
 
     this.bucket = new s3.Bucket(this, "StaticSiteBucket", {
@@ -266,16 +206,18 @@ export class StaticSite extends Construct {
       ],
     });
 
-    const alias = new route53_targets.CloudFrontTarget(this.distribution);
-    this.aRecord = new route53.ARecord(this, "StaticSiteARecord", {
-      zone: this.hostedZone,
-      target: route53.RecordTarget.fromAlias(alias),
-      recordName: props.subDomain,
-    });
-    this.aaaaRecord = new route53.AaaaRecord(this, "StaticSiteAaaaRecord", {
-      zone: this.hostedZone,
-      target: route53.RecordTarget.fromAlias(alias),
-      recordName: props.subDomain,
-    });
+    if (this.hostedZone) {
+      const alias = new route53_targets.CloudFrontTarget(this.distribution);
+      this.aRecord = new route53.ARecord(this, "StaticSiteARecord", {
+        zone: this.hostedZone,
+        target: route53.RecordTarget.fromAlias(alias),
+        recordName: props.subDomain,
+      });
+      this.aaaaRecord = new route53.AaaaRecord(this, "StaticSiteAaaaRecord", {
+        zone: this.hostedZone,
+        target: route53.RecordTarget.fromAlias(alias),
+        recordName: props.subDomain,
+      });
+    }
   }
 }
