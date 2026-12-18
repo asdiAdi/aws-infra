@@ -48,7 +48,7 @@ export type StaticSiteStackProps = cdk.StackProps & StaticSiteConstructProps;
  *   secondLevelDomain: "example.com",
  *   subDomain: "www",
  *   externalDns: true,
- *   parameterPrefix: "/myapp/certificates", // required when creating the cert
+ *   parameterPrefix: "/external-dns/certifications"
  * });
  * ```
  */

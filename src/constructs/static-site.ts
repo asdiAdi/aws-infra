@@ -26,7 +26,12 @@ export interface StaticSiteExternalDnsProps extends StaticSiteCommonProps {
   externalDns: true;
   hostedZone?: never;
   certificate?: acm.ICertificate;
-  parameterPrefix: string;
+  /**
+   * SSM Parameter Store prefix under which the certificate ARN is saved.
+   *
+   * @default "/external-dns/certifications"
+   */
+  parameterPrefix?: string;
 }
 
 export type StaticSiteConstructProps =

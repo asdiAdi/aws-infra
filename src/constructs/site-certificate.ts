@@ -3,6 +3,10 @@ import * as route53 from "aws-cdk-lib/aws-route53";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 
+/** Default SSM Parameter Store prefix for certificate ARNs. */
+export const DEFAULT_CERTIFICATE_PARAMETER_PREFIX =
+  "/external-dns/certifications";
+
 /**
  * Returns the deterministic SSM Parameter Store name used to store the
  * certificate ARN for an exact hostname.
@@ -15,7 +19,7 @@ import { Construct } from "constructs";
  */
 export function certificateParameterName(
   domainName: string,
-  parameterPrefix: string,
+  parameterPrefix = DEFAULT_CERTIFICATE_PARAMETER_PREFIX,
 ): string {
   return `${parameterPrefix}/${domainName}`;
 }
@@ -41,7 +45,7 @@ export function registerCertificateParameter(
   scope: Construct,
   domainName: string,
   certificateArn: string,
-  parameterPrefix: string,
+  parameterPrefix = DEFAULT_CERTIFICATE_PARAMETER_PREFIX,
   id = "CertificateArnParameter",
 ): ssm.StringParameter {
   return new ssm.StringParameter(scope, id, {
@@ -60,8 +64,10 @@ export interface CertificateLookupOptions {
    * SSM Parameter Store prefix under which certificate ARNs are saved.
    *
    * Must match the `parameterPrefix` used when the certificate was created.
+   *
+   * @default "/external-dns/certifications"
    */
-  parameterPrefix: string;
+  parameterPrefix?: string;
 }
 
 /**
@@ -88,8 +94,10 @@ export interface SiteCertificateProps {
   hostedZone?: route53.IHostedZone;
   /**
    * SSM Parameter Store prefix under which the certificate ARN is saved.
+   *
+   * @default "/external-dns/certifications"
    */
-  parameterPrefix: string;
+  parameterPrefix?: string;
 }
 
 /**
@@ -174,7 +182,8 @@ export class SiteCertificate extends Construct {
     super(scope, id);
 
     this.domainName = `${props.subDomain}.${props.secondLevelDomain}`;
-    this.parameterPrefix = props.parameterPrefix;
+    this.parameterPrefix =
+      props.parameterPrefix ?? DEFAULT_CERTIFICATE_PARAMETER_PREFIX;
     this.parameterName = certificateParameterName(
       this.domainName,
       this.parameterPrefix,

@@ -59,9 +59,11 @@ asdi param pull --prefix /myapp --file .env --overwrite
 
 Certificates are created for **exact hostnames** only — wildcards are not
 supported. Each created certificate's ARN is saved in SSM Parameter Store at
-`<parameterPrefix>/<hostname>`. Set `parameterPrefix` on `SiteCertificate`,
-`StaticSite`, or `StaticSiteStack`. It is required with `externalDns: true`;
-Route53 sites do not use SSM.
+`<parameterPrefix>/<hostname>`. `parameterPrefix` is optional and defaults to
+`/external-dns/certifications` (so `www.example.com` is saved at
+`/external-dns/certifications/www.example.com`). Override it on
+`SiteCertificate`, `StaticSite`, or `StaticSiteStack` when needed. Route53
+sites do not use SSM.
 
 ### Automatic
 
@@ -113,7 +115,7 @@ const site = new StaticSiteStack(app, "site", {
   secondLevelDomain: "example.com",
   subDomain: "www",
   externalDns: true,
-  parameterPrefix: "/myapp/certificates",
+  // parameterPrefix defaults to "/external-dns/certifications"
 });
 ```
 
