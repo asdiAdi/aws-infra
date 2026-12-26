@@ -1,3 +1,36 @@
-<!-- Follow the visitor's system setting: the dark theme overrides the light one. -->
-<meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="{{ '/assets/css/just-the-docs-dark.css' | relative_url }}" media="(prefers-color-scheme: dark)">
+<!-- Light or dark: follows the system setting until the visitor uses the button in header_custom.html. -->
+<meta name="color-scheme" content="light dark" id="color-scheme">
+<link rel="stylesheet" href="{{ '/assets/css/just-the-docs-dark.css' | relative_url }}" media="(prefers-color-scheme: dark)" id="dark-theme">
+<!-- Use only block comments in this script: the theme joins all lines into one. -->
+<script>
+  (function () {
+    var system = matchMedia("(prefers-color-scheme: dark)");
+    var saved = null;
+    try { saved = localStorage.getItem("theme"); } catch (e) { /* storage is blocked */ }
+
+    function isDark() { return saved ? saved === "dark" : system.matches; }
+
+    function apply() {
+      if (saved) {
+        document.getElementById("dark-theme").media = isDark() ? "all" : "not all";
+        document.getElementById("color-scheme").content = saved;
+      }
+      var button = document.getElementById("theme-toggle");
+      if (button) {
+        button.style.cssText = "white-space: nowrap; cursor: pointer";
+        button.textContent = isDark() ? "Light mode" : "Dark mode";
+      }
+    }
+
+    apply(); /* before the page is drawn, so that it does not flash */
+    system.addEventListener("change", apply);
+    document.addEventListener("DOMContentLoaded", function () {
+      apply();
+      document.getElementById("theme-toggle").addEventListener("click", function () {
+        saved = isDark() ? "light" : "dark";
+        try { localStorage.setItem("theme", saved); } catch (e) { /* lasts for this page only */ }
+        apply();
+      });
+    });
+  })();
+</script>
