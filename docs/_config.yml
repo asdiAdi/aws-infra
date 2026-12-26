@@ -1,0 +1,38 @@
+# GitHub Pages site, built by GitHub from this folder.
+# Settings > Pages > Deploy from a branch > main, /docs
+
+title: "@asdi/aws-infra"
+description: AWS CDK constructs that host a static website on S3 and CloudFront and deploy it from GitHub Actions.
+
+# Pinned so that a new theme release can't change the site on its own.
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-include-cache
+  - jekyll-seo-tag
+
+permalink: pretty
+
+search:
+  heading_level: 3 # index each troubleshooting entry separately
+  tokenizer_separator: /[\s\-\/:.]+/ # find "AssumeRole" in "sts:AssumeRole"
+
+enable_copy_code_button: true
+back_to_top: true
+back_to_top_text: Back to top
+
+aux_links:
+  GitHub: https://github.com/asdiAdi/aws-infra
+  npm: https://www.npmjs.com/package/@asdi/aws-infra
+
+gh_edit_link: true
+gh_edit_link_text: Edit this page on GitHub
+gh_edit_repository: https://github.com/asdiAdi/aws-infra
+gh_edit_branch: main
+gh_edit_source: docs
+gh_edit_view_mode: edit
+
+callouts:
+  warning:
+    title: Warning
+    color: red
